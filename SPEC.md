@@ -95,7 +95,7 @@ No other modules: no repository/service layers, no base classes, no plugin syste
 
 | Var | Default (host dev/tests) | In Compose |
 |---|---|---|
-| `DATABASE_URL` | `postgresql+psycopg://jobs:jobs@localhost:5432/jobs` | host `postgres` |
+| `DATABASE_URL` | `postgresql+psycopg://jobs:jobs@localhost:5433/jobs` | host `postgres` |
 | `REDIS_URL` | `redis://localhost:6379/0` | host `redis` |
 | `QUEUE_NAME` | `jobs` | |
 | `LOG_LEVEL` | `INFO` | |
@@ -195,7 +195,7 @@ Prometheus discovers all worker replicas via `dns_sd_configs` on Compose service
 - **Dockerfile:** `python:3.11-slim`, install requirements, copy `app/`, run as non-root user.
   One image is used for both api and worker.
 - **Compose services:**
-  - `postgres` (17-alpine, `pg_isready` healthcheck, named volume, port 5432 exposed for host tests)
+  - `postgres` (17-alpine, `pg_isready` healthcheck, named volume, published on host port **5433** (5432 is taken by a local Homebrew Postgres))
   - `redis` (7-alpine, `redis-cli ping` healthcheck, port 6379 exposed)
   - `api` (`uvicorn app.main:app`, port 8000, `depends_on` healthy postgres + redis)
   - `worker` (`python -m app.worker`, no published ports so it can scale, `restart: unless-stopped`)
