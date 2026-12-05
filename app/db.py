@@ -1,7 +1,9 @@
 """Database connection setup: one engine (connection pool) per process."""
 
+from collections.abc import Iterator
+
 from sqlalchemy import create_engine
-from sqlalchemy.orm import DeclarativeBase, sessionmaker
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import DATABASE_URL
 
@@ -16,3 +18,9 @@ SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
 class Base(DeclarativeBase):
     """Parent class for all ORM models; it collects their table definitions."""
+
+
+def get_session() -> Iterator[Session]:
+    """FastAPI dependency: one Session per request, always closed afterwards."""
+    with SessionLocal() as session:
+        yield session

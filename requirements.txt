@@ -1,3 +1,5 @@
+fastapi==0.165.1
 psycopg[binary]==3.3.9
 pytest==9.2.0
 SQLAlchemy==2.1.10
+uvicorn[standard]==0.55.0
