@@ -39,5 +39,18 @@ services:
       redis:
         condition: service_healthy
 
+  worker:
+    build: .  # same image as the api, different command
+    command: python -m app.worker
+    environment:
+      DATABASE_URL: postgresql+psycopg://jobs:jobs@postgres:5432/jobs
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped  # if the worker crashes, Docker starts it again
+
 volumes:
   pgdata:
