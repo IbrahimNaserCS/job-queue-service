@@ -1,0 +1,30 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: jobs
+      POSTGRES_PASSWORD: jobs
+      POSTGRES_DB: jobs
+    ports:
+      - "5433:5432"  # host 5433 -> container 5432 (5432 is taken on this Mac); used by host tests
+    volumes:
+      - pgdata:/var/lib/postgresql/data  # keep data even if the container is deleted
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jobs"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  api:
+    build: .
+    environment:
+      # "postgres" is the service name above: Compose's network resolves it.
+      DATABASE_URL: postgresql+psycopg://jobs:jobs@postgres:5432/jobs
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy  # wait until Postgres accepts connections
+
+volumes:
+  pgdata:
