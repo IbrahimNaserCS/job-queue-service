@@ -7,15 +7,18 @@ def submit(client, text="the cat and the hat", top_n=10):
     return client.post("/jobs", json={"text": text, "top_n": top_n})
 
 
-def test_submit_returns_completed_job(client):
-    resp = submit(client, "the cat and the hat", top_n=1)
+def test_submit_saves_pending_job_and_queues_it(client, job_queue):
+    resp = submit(client)
 
-    assert resp.status_code == 201
+    assert resp.status_code == 202
     body = resp.json()
     assert resp.headers["location"] == f"/jobs/{body['id']}"
-    assert body["status"] == "completed"
-    assert body["result"]["top_words"] == [{"word": "the", "count": 2}]
+    assert body["status"] == "pending"
+    assert body["result"] is None
     assert "text" not in body  # JobResponse never echoes the input back
+    # Exactly one message was queued, and it carries only the job ID.
+    assert job_queue.count == 1
+    assert job_queue.jobs[0].args == (body["id"],)
 
 
 @pytest.mark.parametrize(
@@ -28,8 +31,9 @@ def test_submit_returns_completed_job(client):
         {"top_n": 5},                       # text missing
     ],
 )
-def test_submit_rejects_invalid_input(client, payload):
+def test_submit_rejects_invalid_input(client, job_queue, payload):
     assert client.post("/jobs", json=payload).status_code == 422
+    assert job_queue.count == 0  # invalid input never reaches the queue
 
 
 def test_get_job(client):
@@ -63,11 +67,11 @@ def test_list_is_newest_first_and_paginated(client):
 def test_list_filters_by_status(client):
     submit(client)
 
-    completed = client.get("/jobs", params={"status": "completed"}).json()["items"]
     pending = client.get("/jobs", params={"status": "pending"}).json()["items"]
+    completed = client.get("/jobs", params={"status": "completed"}).json()["items"]
 
-    assert len(completed) == 1
-    assert pending == []
+    assert len(pending) == 1
+    assert completed == []  # no worker has processed it
 
 
 def test_list_rejects_limit_over_100(client):

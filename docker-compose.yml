@@ -15,16 +15,29 @@ services:
       timeout: 3s
       retries: 15
 
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"  # exposed so host tests can reach it
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
   api:
     build: .
     environment:
       # "postgres" is the service name above: Compose's network resolves it.
       DATABASE_URL: postgresql+psycopg://jobs:jobs@postgres:5432/jobs
+      REDIS_URL: redis://redis:6379/0
     ports:
       - "8000:8000"
     depends_on:
       postgres:
         condition: service_healthy  # wait until Postgres accepts connections
+      redis:
+        condition: service_healthy
 
 volumes:
   pgdata:

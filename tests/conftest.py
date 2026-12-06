@@ -1,15 +1,22 @@
 """Shared pytest fixtures. pytest loads this file automatically.
 
-API tests run against the real Postgres (see SPEC §11), so start it first:
-    docker start jobs-postgres
+Tests run against the real Postgres and Redis, so start them first:
+    docker compose up -d postgres redis
 """
 
-import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import text
+import os
 
-from app.db import Base, engine
-from app.main import app
+# Tests use Redis database 1, so they never touch the dev queue in database 0.
+# Must be set before importing app code: config.py reads env vars on import.
+os.environ.setdefault("REDIS_URL", "redis://localhost:6379/1")
+
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy import text  # noqa: E402
+
+from app.db import Base, engine  # noqa: E402
+from app.main import app  # noqa: E402
+from app.queue import queue, redis_conn  # noqa: E402
 
 
 @pytest.fixture
@@ -25,10 +32,17 @@ def db():
 
 
 @pytest.fixture
-def client(db):
+def job_queue():
+    """Give each test an empty queue (wipes Redis database 1)."""
+    redis_conn.flushdb()
+    return queue
+
+
+@pytest.fixture
+def client(db, job_queue):
     """An HTTP client that calls the app in-process (no server needed).
 
-    Depends on `db`, so any test using `client` also gets a clean table.
+    Depends on `db` and `job_queue`, so every API test starts clean.
     """
     with TestClient(app) as c:  # `with` runs the app's startup/shutdown (lifespan)
         yield c
