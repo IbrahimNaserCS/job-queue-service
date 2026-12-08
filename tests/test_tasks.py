@@ -39,6 +39,18 @@ def test_process_job_skips_missing_job(db):
     process_job(str(uuid.uuid4()))
 
 
+def test_duplicate_delivery_is_skipped(db):
+    job_id = make_job()
+    process_job(str(job_id))
+    first = load(job_id)
+
+    process_job(str(job_id))  # the same job delivered a second time
+
+    second = load(job_id)
+    assert second.attempts == 1  # the work was not redone
+    assert second.finished_at == first.finished_at  # the record was not touched
+
+
 def explode(text, top_n):
     raise RuntimeError("boom")
 

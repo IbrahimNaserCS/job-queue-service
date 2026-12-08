@@ -20,6 +20,11 @@ def process_job(job_id: str) -> None:
             # The row is gone (e.g. deleted after it was queued). Nothing to do.
             logger.error("job %s not found, skipping", job_id)
             return
+        if job.status == JobStatus.completed:
+            # Duplicate delivery (at-least-once queues can deliver twice). The
+            # work is already done, so don't redo it or overwrite the record.
+            logger.info("job %s already completed, skipping duplicate", job_id)
+            return
 
         # Mark it as started, and commit so GET /jobs shows "processing" right away.
         job.status = JobStatus.processing
