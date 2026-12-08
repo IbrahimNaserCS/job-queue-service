@@ -2,6 +2,8 @@
 
 import uuid
 
+import pytest
+
 from app.db import SessionLocal
 from app.models import Job, JobStatus
 from app.tasks import process_job
@@ -35,3 +37,34 @@ def test_process_job_completes_pending_job(db):
 def test_process_job_skips_missing_job(db):
     # A queued ID whose row no longer exists: log and return, don't raise.
     process_job(str(uuid.uuid4()))
+
+
+def explode(text, top_n):
+    raise RuntimeError("boom")
+
+
+def test_failure_with_no_retries_left_marks_job_failed(db, monkeypatch):
+    job_id = make_job()
+    monkeypatch.setattr("app.tasks.analyze", explode)  # make the work fail
+
+    with pytest.raises(RuntimeError):  # the error is re-raised for RQ
+        process_job(str(job_id))
+
+    job = load(job_id)
+    assert job.status == JobStatus.failed  # not stuck in "processing"
+    assert job.error == "RuntimeError: boom"
+    assert job.finished_at is not None
+
+
+def test_failure_with_retries_left_puts_job_back_to_pending(db, monkeypatch):
+    job_id = make_job()
+    monkeypatch.setattr("app.tasks.analyze", explode)
+    monkeypatch.setattr("app.tasks._retries_left", lambda: 1)  # pretend RQ will retry
+
+    with pytest.raises(RuntimeError):
+        process_job(str(job_id))
+
+    job = load(job_id)
+    assert job.status == JobStatus.pending
+    assert job.error == "RuntimeError: boom"
+    assert job.finished_at is None  # not finished: a retry is coming

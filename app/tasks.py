@@ -4,6 +4,8 @@ import logging
 import uuid
 from datetime import datetime, timezone
 
+from rq import get_current_job
+
 from app.db import SessionLocal
 from app.models import Job, JobStatus
 from app.wordfreq import analyze
@@ -25,8 +27,29 @@ def process_job(job_id: str) -> None:
         job.attempts += 1
         session.commit()
 
-        job.result = analyze(job.text, job.top_n)
+        try:
+            job.result = analyze(job.text, job.top_n)
+        except Exception as exc:
+            # Never leave the job stuck in "processing": record what went wrong,
+            # then mark it pending (a retry is coming) or failed (no retries left).
+            job.error = f"{type(exc).__name__}: {exc}"
+            if _retries_left() > 0:
+                job.status = JobStatus.pending
+            else:
+                job.status = JobStatus.failed
+                job.finished_at = datetime.now(timezone.utc)
+            session.commit()
+            logger.exception("job %s failed on attempt %d", job_id, job.attempts)
+            raise  # tell RQ it failed, so RQ schedules the retry
+
         job.status = JobStatus.completed
         job.finished_at = datetime.now(timezone.utc)
+        job.error = None  # clear any error from an earlier failed attempt
         session.commit()
         logger.info("job %s completed", job_id)
+
+
+def _retries_left() -> int:
+    """How many retries RQ will still make for the job being processed."""
+    rq_job = get_current_job()  # None when called outside a worker (e.g. tests)
+    return (rq_job.retries_left or 0) if rq_job else 0

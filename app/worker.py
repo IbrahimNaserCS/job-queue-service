@@ -15,7 +15,8 @@ def main() -> None:
     # SimpleWorker runs each job inside this process. (RQ's default Worker
     # starts a new child process per job; Layer 6 explains why we avoid that.)
     worker = SimpleWorker([queue], connection=redis_conn)
-    worker.work()
+    # with_scheduler: also run the scheduler that re-queues retries when they are due
+    worker.work(with_scheduler=True)
 
 
 if __name__ == "__main__":
