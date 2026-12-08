@@ -1,6 +1,7 @@
 import uuid
 
 import pytest
+import redis
 
 
 def submit(client, text="the cat and the hat", top_n=10):
@@ -19,6 +20,21 @@ def test_submit_saves_pending_job_and_queues_it(client, job_queue):
     # Exactly one message was queued, and it carries only the job ID.
     assert job_queue.count == 1
     assert job_queue.jobs[0].args == (body["id"],)
+
+
+def test_submit_returns_503_and_marks_job_failed_when_queue_is_down(client, monkeypatch):
+    def queue_down(job_id):
+        raise redis.ConnectionError("Redis is down")
+
+    monkeypatch.setattr("app.main.enqueue_job", queue_down)
+
+    resp = submit(client)
+
+    assert resp.status_code == 503
+    jobs = client.get("/jobs").json()["items"]
+    assert len(jobs) == 1  # the row was saved before the enqueue failed...
+    assert jobs[0]["status"] == "failed"  # ...so it's marked failed, not left pending
+    assert jobs[0]["error"] == "failed to enqueue job"
 
 
 @pytest.mark.parametrize(

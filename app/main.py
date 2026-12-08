@@ -3,11 +3,14 @@
 POST /jobs only records the job and queues it; workers do the processing.
 """
 
+import logging
 import uuid
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Response
+from redis.exceptions import RedisError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -15,6 +18,8 @@ from app.db import Base, engine, get_session
 from app.models import Job, JobStatus
 from app.queue import enqueue_job
 from app.schemas import JobCreate, JobList, JobResponse
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -38,7 +43,17 @@ def submit_job(body: JobCreate, response: Response, session: SessionDep) -> Job:
     # row isn't in the database yet.
     session.commit()
 
-    enqueue_job(job.id)
+    try:
+        enqueue_job(job.id)
+    except RedisError:
+        # The row is saved, but no worker will ever see it. Mark it failed so it
+        # doesn't sit in "pending" forever, and tell the client to try again later.
+        logger.exception("failed to enqueue job %s", job.id)
+        job.status = JobStatus.failed
+        job.error = "failed to enqueue job"
+        job.finished_at = datetime.now(timezone.utc)
+        session.commit()
+        raise HTTPException(status_code=503, detail="queue unavailable, try again later")
 
     response.headers["Location"] = f"/jobs/{job.id}"
     return job

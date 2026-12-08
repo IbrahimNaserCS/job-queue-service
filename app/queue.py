@@ -10,7 +10,8 @@ from rq import Queue, Retry
 
 from app.config import QUEUE_NAME, REDIS_URL
 
-redis_conn = Redis.from_url(REDIS_URL)
+# If Redis is unreachable, give up connecting after 2s instead of hanging.
+redis_conn = Redis.from_url(REDIS_URL, socket_connect_timeout=2)
 queue = Queue(QUEUE_NAME, connection=redis_conn)
 
 
