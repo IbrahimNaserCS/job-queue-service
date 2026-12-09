@@ -3,15 +3,14 @@
 Waits for job IDs on the Redis queue and runs process_job for each, forever.
 """
 
-import logging
-
 from rq import SimpleWorker
 
+from app.logging_config import setup_logging
 from app.queue import queue, redis_conn
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO)
+    setup_logging()
     # SimpleWorker runs each job inside this process. (RQ's default Worker
     # starts a new child process per job; Layer 6 explains why we avoid that.)
     worker = SimpleWorker([queue], connection=redis_conn)

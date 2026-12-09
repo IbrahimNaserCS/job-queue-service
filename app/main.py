@@ -11,12 +11,14 @@ from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from redis.exceptions import RedisError
-from sqlalchemy import select
+from sqlalchemy import select, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.db import Base, engine, get_session
+from app.logging_config import setup_logging
 from app.models import Job, JobStatus
-from app.queue import enqueue_job
+from app.queue import enqueue_job, redis_conn
 from app.schemas import JobCreate, JobList, JobResponse
 
 logger = logging.getLogger(__name__)
@@ -24,7 +26,8 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Runs once at startup: create tables if missing (no migrations; see SPEC §15).
+    # Runs once at startup: JSON logs, then create tables if missing (no migrations; see SPEC §15).
+    setup_logging()
     Base.metadata.create_all(engine)
     yield
 
@@ -83,3 +86,31 @@ def list_jobs(
         limit=limit,
         offset=offset,
     )
+
+
+@app.get("/health")
+def health() -> dict:
+    # Liveness: "is this process up?" Checks nothing external on purpose.
+    return {"status": "ok"}
+
+
+@app.get("/ready")
+def ready(response: Response) -> dict:
+    # Readiness: "can this process do its job right now?" Checks both dependencies.
+    checks = {}
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+        checks["postgres"] = "ok"
+    except SQLAlchemyError:
+        checks["postgres"] = "error"
+    try:
+        redis_conn.ping()
+        checks["redis"] = "ok"
+    except RedisError:
+        checks["redis"] = "error"
+
+    ok = all(result == "ok" for result in checks.values())
+    if not ok:
+        response.status_code = 503
+    return {"status": "ok" if ok else "error", "checks": checks}

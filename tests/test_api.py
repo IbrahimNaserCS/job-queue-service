@@ -92,3 +92,29 @@ def test_list_filters_by_status(client):
 
 def test_list_rejects_limit_over_100(client):
     assert client.get("/jobs", params={"limit": 500}).status_code == 422
+
+
+def test_health_returns_ok(client):
+    response = client.get("/health")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+
+def test_ready_returns_ok_when_postgres_and_redis_are_up(client):
+    response = client.get("/ready")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "checks": {"postgres": "ok", "redis": "ok"}}
+
+
+def test_ready_returns_503_when_redis_is_down(client, monkeypatch):
+    def broken_ping():
+        raise redis.ConnectionError("redis is down")
+
+    monkeypatch.setattr("app.main.redis_conn.ping", broken_ping)
+
+    response = client.get("/ready")
+
+    assert response.status_code == 503
+    assert response.json() == {"status": "error", "checks": {"postgres": "ok", "redis": "error"}}
