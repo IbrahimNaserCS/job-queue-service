@@ -165,7 +165,10 @@ Entrypoint `python -m app.worker`: configure JSON logging, start
 | Exception during processing | retried up to 2× with 2s/5s delay, then `failed` |
 | Job runs > 30s | RQ kills it → treated as exception → retry/fail |
 | Same job delivered twice | second run sees `completed` and skips |
-| Worker hard-crashes mid-job | **known limitation**: row stuck in `processing`; RQ marks the job abandoned. Fix (out of scope): reaper that re-enqueues jobs `processing` longer than the timeout. |
+| Same job delivered twice *concurrently* | **known limitation**: both runs pass the `completed` check (check-then-act race) and both process it; harmless because results are deterministic. Fix: atomic claim (`UPDATE ... WHERE status='pending'`). |
+| Worker hard-crashes mid-job | Row stays `processing` until RQ notices: the worker's heartbeat expires (~60s) and registry cleanup (every 10 min) marks the job abandoned. If retries remain, RQ retries it and another worker completes it. **Known limitation:** if no retries remain, RQ marks it failed in Redis but the row stays `processing`. Fix (out of scope): reaper that fails/re-enqueues rows `processing` longer than the timeout. |
+| Permanent error (e.g. bad input) | retried anyway (all exceptions are retried), then `failed`. Improvement: classify exceptions and only retry transient ones. |
+| API crashes between commit and enqueue | **known limitation**: row stays `pending` forever. Fix: transactional outbox. |
 | Postgres down at submit | 500 (insert fails), nothing enqueued |
 
 ## 9. Observability
