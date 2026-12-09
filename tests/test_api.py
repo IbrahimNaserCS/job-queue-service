@@ -2,6 +2,7 @@ import uuid
 
 import pytest
 import redis
+from prometheus_client import REGISTRY
 
 
 def submit(client, text="the cat and the hat", top_n=10):
@@ -118,3 +119,47 @@ def test_ready_returns_503_when_redis_is_down(client, monkeypatch):
 
     assert response.status_code == 503
     assert response.json() == {"status": "error", "checks": {"postgres": "ok", "redis": "error"}}
+
+
+# Metrics are global counters that keep growing across tests, so each test
+# compares the value before and after, instead of expecting an exact number.
+def metric(name, **labels):
+    return REGISTRY.get_sample_value(name, labels) or 0
+
+
+def test_submit_counts_a_submitted_job(client):
+    before = metric("jobs_submitted_total")
+
+    submit(client)
+
+    assert metric("jobs_submitted_total") == before + 1
+
+
+def test_enqueue_failure_is_counted(client, monkeypatch):
+    def queue_down(job_id):
+        raise redis.ConnectionError("redis is down")
+
+    monkeypatch.setattr("app.main.enqueue_job", queue_down)
+    before = metric("jobs_enqueue_failures_total")
+
+    submit(client)
+
+    assert metric("jobs_enqueue_failures_total") == before + 1
+
+
+def test_requests_are_counted_by_route_template_not_raw_path(client):
+    labels = {"method": "GET", "route": "/jobs/{job_id}", "status": "404"}
+    before = metric("http_requests_total", **labels)
+
+    client.get(f"/jobs/{uuid.uuid4()}")
+    client.get(f"/jobs/{uuid.uuid4()}")
+
+    # Two different IDs, one shared counter.
+    assert metric("http_requests_total", **labels) == before + 2
+
+
+def test_metrics_endpoint_exposes_prometheus_text(client):
+    response = client.get("/metrics")
+
+    assert response.status_code == 200
+    assert "jobs_submitted_total" in response.text
