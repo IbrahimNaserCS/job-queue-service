@@ -10,7 +10,7 @@ workers, containerized infra, failure handling, observability, and testing.
 Clients submit word-frequency jobs over REST; jobs are queued in Redis, processed by
 independent RQ workers, and tracked in PostgreSQL.
 
-**Non-goals:** frontend, auth, Kubernetes, cloud deploy, Alembic migrations, Grafana,
+**Non-goals:** frontend, auth, Kubernetes, managed cloud services (RDS/ElastiCache/SQS), Alembic migrations, Grafana,
 Celery, async SQLAlchemy, multiple job types.
 
 ## 2. Stack
@@ -240,6 +240,7 @@ Each layer ends runnable and tested; the owner commits after each.
 | 5 | Failure handling: enqueue-failure 503, retries, timeout, idempotency guard | failure-path tests green; matrix in §8 holds |
 | 6 | JSON logging, `/health`, `/ready`, metrics, Prometheus container | metrics visible at :9090 for api + all workers |
 | 7 | `test_e2e.py`, CI workflow, load test, README | CI green; README complete with real numbers |
+| 8 | AWS: CI builds and pushes the image to **ECR**; the Compose stack runs on one **EC2** instance (free tier) | image in ECR from a CI run; API reachable at the EC2 public address; instance stopped afterwards and billing alert set |
 
 ## 14. README outline
 
@@ -259,4 +260,5 @@ pattern, queue-depth gauge, migrations, auth) · Likely interview questions.
 | `create_all` | Alembic | One table, no schema evolution yet; noted as limitation |
 | Mark failed on enqueue error | Transactional outbox | Outbox is the real fix but overkill here; discussed in README |
 | `SimpleWorker` | Forking worker + multiprocess metrics | Metrics correctness with far less machinery |
+| One EC2 instance running Compose | ECS/EKS, RDS, ElastiCache | Same stack as local, so nothing new to explain in the code; ~$0 on free tier; managed services noted as next steps |
 | Real Postgres/Redis in tests | SQLite + fakeredis | Tests exercise real JSONB, constraints and RQ behavior |
