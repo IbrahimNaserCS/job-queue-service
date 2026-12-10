@@ -52,5 +52,15 @@ services:
         condition: service_healthy
     restart: unless-stopped  # if the worker crashes, Docker starts it again
 
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro  # our config, read-only
+    ports:
+      - "9090:9090"  # web UI at http://localhost:9090
+    depends_on:
+      - api
+      - worker
+
 volumes:
   pgdata:

@@ -1,0 +1,18 @@
+# Prometheus visits each target's /metrics page every 5 seconds and stores the numbers.
+global:
+  scrape_interval: 5s
+
+scrape_configs:
+  # The API: one container, at a fixed address.
+  - job_name: api
+    static_configs:
+      - targets: ["api:8000"]
+
+  # The workers: there may be 1 or 10 of them (--scale worker=N), so instead of
+  # listing addresses, ask Docker's DNS for every container behind the name "worker".
+  - job_name: worker
+    dns_sd_configs:
+      - names: ["worker"]
+        type: A
+        port: 9100
+        refresh_interval: 10s  # re-check, so scaling up or down is noticed
