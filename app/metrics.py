@@ -19,3 +19,14 @@ JOBS_SUBMITTED = Counter("jobs_submitted_total", "Jobs accepted and queued")
 JOBS_ENQUEUE_FAILURES = Counter(
     "jobs_enqueue_failures_total", "Jobs saved but not queued because Redis failed"
 )
+
+# --- Worker ---
+JOBS_PROCESSED = Counter(
+    "jobs_processed_total", "Job attempts by outcome", ["outcome"]  # completed/failed/retried
+)
+JOB_PROCESSING_SECONDS = Histogram(
+    "job_processing_seconds", "Time a worker spent on one attempt (started -> finished)"
+)
+JOB_QUEUE_WAIT_SECONDS = Histogram(
+    "job_queue_wait_seconds", "Time a job waited before its first attempt (created -> started)"
+)

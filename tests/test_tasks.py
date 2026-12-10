@@ -3,6 +3,7 @@
 import uuid
 
 import pytest
+from prometheus_client import REGISTRY
 
 from app.db import SessionLocal
 from app.models import Job, JobStatus
@@ -22,10 +23,20 @@ def load(job_id: uuid.UUID) -> Job:
         return session.get(Job, job_id)
 
 
+def metric(name, **labels):
+    # Metrics are global and keep growing across tests: compare before vs after.
+    return REGISTRY.get_sample_value(name, labels) or 0
+
+
 def test_process_job_completes_pending_job(db):
     job_id = make_job()
+    completed_before = metric("jobs_processed_total", outcome="completed")
+    waits_before = metric("job_queue_wait_seconds_count")
 
     process_job(str(job_id))
+
+    assert metric("jobs_processed_total", outcome="completed") == completed_before + 1
+    assert metric("job_queue_wait_seconds_count") == waits_before + 1
 
     job = load(job_id)
     assert job.status == JobStatus.completed
@@ -58,9 +69,12 @@ def explode(text, top_n):
 def test_failure_with_no_retries_left_marks_job_failed(db, monkeypatch):
     job_id = make_job()
     monkeypatch.setattr("app.tasks.analyze", explode)  # make the work fail
+    failed_before = metric("jobs_processed_total", outcome="failed")
 
     with pytest.raises(RuntimeError):  # the error is re-raised for RQ
         process_job(str(job_id))
+
+    assert metric("jobs_processed_total", outcome="failed") == failed_before + 1
 
     job = load(job_id)
     assert job.status == JobStatus.failed  # not stuck in "processing"
@@ -72,9 +86,12 @@ def test_failure_with_retries_left_puts_job_back_to_pending(db, monkeypatch):
     job_id = make_job()
     monkeypatch.setattr("app.tasks.analyze", explode)
     monkeypatch.setattr("app.tasks._retries_left", lambda: 1)  # pretend RQ will retry
+    retried_before = metric("jobs_processed_total", outcome="retried")
 
     with pytest.raises(RuntimeError):
         process_job(str(job_id))
+
+    assert metric("jobs_processed_total", outcome="retried") == retried_before + 1
 
     job = load(job_id)
     assert job.status == JobStatus.pending
