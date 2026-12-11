@@ -1,0 +1,49 @@
+# Runs the whole test suite on GitHub's machines on every push and pull request.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest  # a fresh Linux machine for every run
+
+    # Containers GitHub starts next to the job, like docker-compose.yml does locally.
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: jobs
+          POSTGRES_PASSWORD: jobs
+          POSTGRES_DB: jobs
+        ports:
+          - 5432:5432
+        options: >-  # don't start the tests until Postgres accepts connections
+          --health-cmd "pg_isready -U jobs"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+
+    env:
+      # On this machine Postgres is on the normal port 5432 (no Homebrew clash here).
+      # REDIS_URL isn't set: conftest.py defaults the tests to Redis database 1.
+      DATABASE_URL: postgresql+psycopg://jobs:jobs@localhost:5432/jobs
+
+    steps:
+      - uses: actions/checkout@v7  # download this repo's code onto the machine
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip  # reuse downloaded packages between runs (faster)
+      - run: pip install -r requirements.txt
+      - run: pytest -v
