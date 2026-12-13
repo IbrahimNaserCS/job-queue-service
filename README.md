@@ -170,6 +170,41 @@ docker compose up -d postgres redis
 - `test_e2e.py`: API → Redis → a real RQ worker → Postgres, end to end
 
 CI runs the full suite on every push, with Postgres and Redis as service containers.
+On pushes to `main`, once the tests pass, it builds the Docker image and pushes it to AWS ECR.
+
+## Deployment (AWS)
+
+Upon pushing to main, GitHub Actions runs the tests and then pushes the image to ECR. From there, the EC2 server pulls the image and runs Compose to start it up. EC2 and Compose are used to mirror the local stack, and it is nearly free. The trade-off is a single point of failure; moving to ECS and RDS would be the next step.
+
+```
+git push ─▶ GitHub Actions: pytest ─▶ docker build ─▶ push to ECR (tags: <commit sha>, latest)
+                                                              │
+                                   EC2 (t3.small, Ubuntu) ◀───┘ docker compose pull
+                                   api, worker, postgres, redis, prometheus
+```
+
+On the server, `docker-compose.prod.yml` is layered on top of `docker-compose.yml`: the api and
+worker pull the ECR image instead of building, and Postgres/Redis aren't exposed. The image
+address goes in a `.env` file on the server only:
+
+```bash
+# one-time setup (Docker, AWS CLI, git clone) omitted; then:
+REGISTRY=<account>.dkr.ecr.us-east-2.amazonaws.com
+aws ecr get-login-password --region us-east-2 | docker login --username AWS --password-stdin $REGISTRY
+echo "IMAGE=$REGISTRY/job-queue-service:latest" > .env
+docker compose -f docker-compose.yml -f docker-compose.prod.yml pull
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+```
+
+To roll back, set `IMAGE` in `.env` to an earlier `:<commit sha>` tag and run `up -d` again.
+
+### Security
+
+- The GitHub key only allows for pushing the image to one specific ECR repository. The worst case is someone could push malicious images, nothing more.
+- The EC2 server pulls from ECR without a key because it has a role that lets it do that. The role provides only temporary credentials, there are no keys stored on the server.
+- The security group only exposes ports 22, 8000, and 9090, and only to my IP, so nobody else can connect.
+- Postgres and Redis are not exposed at all. The prod override removes their ports, so only the api and worker can reach them inside Compose's network.
+- I am on a free plan with the zero spend budget and I stopped the instance.
 
 ## Project layout
 
@@ -189,5 +224,7 @@ app/
 tests/               pytest suite (see above)
 scripts/loadtest.py  load test
 docker-compose.yml   postgres, redis, api, worker, prometheus
+docker-compose.prod.yml  EC2 overrides: pull the image from ECR, don't expose postgres/redis
 prometheus.yml       scrape config
+.github/workflows/ci.yml  tests on every push; build and push the image to ECR on main
 ```
