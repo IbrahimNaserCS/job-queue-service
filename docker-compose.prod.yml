@@ -1,0 +1,19 @@
+# Changes for the EC2 server, layered on top of docker-compose.yml:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+# IMAGE is the ECR image CI pushed, e.g. <account>.dkr.ecr.us-east-2.amazonaws.com/job-queue-service:latest
+# It goes in a .env file on the server (never committed); Compose reads .env automatically.
+services:
+  # Postgres and Redis are only for the api/worker on the server: don't open them to the host.
+  postgres:
+    ports: !reset []
+  redis:
+    ports: !reset []
+
+  # Pull the tested image from ECR instead of building from source.
+  api:
+    build: !reset null
+    image: ${IMAGE:?set IMAGE in .env}
+    restart: unless-stopped
+  worker:
+    build: !reset null
+    image: ${IMAGE:?set IMAGE in .env}
