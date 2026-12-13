@@ -47,3 +47,38 @@ jobs:
           cache: pip  # reuse downloaded packages between runs (faster)
       - run: pip install -r requirements.txt
       - run: pytest -v
+
+  # Builds the Docker image and uploads it to AWS ECR, where the server pulls it from.
+  push-image:
+    needs: test  # only runs if every test passed
+    # Only for pushes to main, not for other branches or pull requests.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    env:
+      AWS_REGION: us-east-2
+      ECR_REPOSITORY: job-queue-service
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # Logs this machine in to AWS using the limited key stored in GitHub secrets.
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # Gets the temporary ECR password and runs `docker login` with it.
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # Tag the image twice: with the commit hash (exactly which code it is)
+      # and with "latest" (what the server pulls).
+      - name: Build and push image
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}
+        run: |
+          docker build -t "$IMAGE:${{ github.sha }}" -t "$IMAGE:latest" .
+          docker push "$IMAGE:${{ github.sha }}"
+          docker push "$IMAGE:latest"
